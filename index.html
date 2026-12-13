@@ -162,8 +162,8 @@
           <div class="drop" id="drop">
             <span>Drop a file here, or</span>
             <label class="btn alt small" for="t-file" style="display:inline-block">Choose file</label>
-            <input type="file" id="t-file" accept=".csv,.tsv,.txt,.xlsx,.xls" hidden>
-            <span style="font-size:.8rem">Excel (.xlsx), CSV, or text</span>
+            <input type="file" id="t-file" accept=".csv,.tsv,.txt,.xlsx,.xls,.json" hidden>
+            <span style="font-size:.8rem">Excel (.xlsx), CSV, JSON, or text</span>
           </div>
           <div class="field">
             <label for="t-paste">Or paste questions</label>
@@ -199,6 +199,8 @@ First U.S. president| George Washington;Washington</div>
               <select id="t-misses"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></div>
             <div class="field"><label for="t-time">Play time per right answer</label>
               <select id="t-time"><option value="30">30 seconds</option><option value="45" selected>45 seconds</option><option value="60">60 seconds</option><option value="90">90 seconds</option><option value="0">Until they lose the life</option></select></div>
+            <div class="field"><label for="t-skip">Skip button</label>
+              <select id="t-skip"><option value="1" selected>Students can skip questions</option><option value="0">No skipping</option></select></div>
           </div>
           <div class="row">
             <button class="btn" id="t-create" type="button">Save question set</button>

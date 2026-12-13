@@ -1,6 +1,6 @@
 # Answer Arcade
 
-Students answer your questions to earn play time in nine arcade-style games (Maze Muncher, Ring Rush, Block Stack, Snake, Brick Breaker, Sproutish, Rare Find, Letter Lock, Sunset Drive). Students just type their name and pick a question set (no accounts or sign-in). Each question set has its own live leaderboard, and every run is saved so you can see each student's scores, accuracy, and the exact questions they missed.
+Students answer your questions to earn play time in nine arcade-style games (Maze Muncher, Ring Rush, Block Stack, Snake, Brick Breaker, Sproutish, Crillion, Wuhrdle, Grand Theft Algebra). Students just type their name and pick a question set (no accounts or sign-in). Each question set has its own live leaderboard, and every run is saved so you can see each student's scores, accuracy, and the exact questions they missed.
 
 - `index.html` is the whole site: the student arcade, plus your dashboard behind the **Teacher** button at the top right. Embed this one page in Google Sites.
 - The dashboard is protected by Google sign-in. Students who click **Teacher** just see a sign-in screen.
@@ -59,6 +59,7 @@ One question per row. Column A is the question, column B is the right answer, co
 - A run ends when every question in the class set has been asked once, or when the student reaches the miss limit. Each question is asked only once per run, so scores are fair to compare.
 - Each right answer earns **45 seconds** of play, or less if the student loses their life first. When time runs out, the next right answer picks the game up where it stopped. Change this per class with **Play time per right answer** (30, 45, 60 or 90 seconds, or until they lose the life).
 - Rows with wrong choices become multiple choice, and rows without them become typed answers. You can change this per class with **Answer style**.
+- **Skip button:** students see "Haven't learned this yet? Skip it" under each question. A skip isn't a miss and earns no play time. Skips show in the dashboard (Skipped column, each student's "Questions skipped" list, "Skipped by" in Questions to reteach, and the CSV) and don't count against accuracy. Turn it off per set with **Skip button → No skipping**.
 - For typed answers, separate other accepted answers with `;`. Capital letters and extra spaces are ignored.
 - From Word or Google Docs, copy and paste lines like `Q: …` and `A: …` (and optional `W: …` wrong answers).
 - **Pictures (graphs, shapes):** after loading your questions on the dashboard, click a question's picture box and paste a screenshot (Ctrl+V / Cmd+V), drag an image in, or choose a file. Pictures are shrunk automatically and saved in Firebase (free plan).

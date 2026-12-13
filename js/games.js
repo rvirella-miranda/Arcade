@@ -130,83 +130,140 @@ function MazeGame(api){
 
 // ---------- RING RUSH ----------
 function RunnerGame(api){
-  const GY=400; let cam,speed,segs,things,parts,pl,rings,inv,acc,genX,t=0,lastHaz;
+  const GY=400, LR=100, LB=84; // loop track radius, ball path radius
+  let cam,speed,segs,things,parts,pl,rings,inv,acc,genX,t=0,boost,shield,magnet,texts,loopsDone;
   function startLife(){
-    cam=0;speed=320;segs=[{x0:-300,x1:1100}];things=[];parts=[];genX=1100;acc=0;rings=0;inv=0;lastHaz=0;
-    pl={x:150,y:GY,vy:0,ground:true,roll:false,spin:0};
+    cam=0;speed=320;segs=[{x0:-300,x1:1100}];things=[];parts=[];texts=[];genX=1100;acc=0;rings=0;inv=0;boost=0;shield=false;magnet=0;loopsDone=0;
+    pl={x:150,y:GY,vy:0,ground:true,roll:false,spin:0,surf:GY,spring:false,loop:null};
     gen();
   }
   function reset(){startLife();}
+  const say=(txt,col)=>texts.push({txt,col:col||"#fff",life:1.3});
   function ringRow(x,y,n){for(let i=0;i<n;i++)things.push({k:"ring",x:x+i*34,y});}
+  function ringArc(cx,cy){for(let i=0;i<5;i++){const a=Math.PI*(i/4);things.push({k:"ring",x:cx+i*25,y:cy+Math.sin(a)*-30+30});}}
   function gen(){
-    while(genX<cam+W+400){
-      const gap=Math.random()<0.45?rand(80,Math.min(170,80+speed*0.15)):0;
-      if(gap){ringArc(genX+gap/2-50,GY-90);genX+=gap;}
-      const len=rand(420,900), x0=genX, x1=genX+len;
+    while(genX<cam+W+500){
+      let gap=Math.random()<0.45?rand(80,Math.min(170,80+speed*0.15)):0;
+      if(gap&&Math.random()<0.35){ // wide gap with a floating platform in the middle
+        gap=rand(250,300); const px=genX+gap/2-60;
+        things.push({k:"plat",x:px,w:120,y:GY-80}); ringRow(px+18,GY-112,3);
+      } else if(gap) ringArc(genX+gap/2-50,GY-90);
+      genX+=gap;
+      const len=rand(520,1000), x0=genX, x1=genX+len;
       segs.push({x0,x1});
       let x=x0+120;
-      while(x<x1-140){
+      while(x<x1-160){
         const r=Math.random();
-        if(r<0.3) {ringRow(x,GY-30-(Math.random()<.4?70:0),randi(3,6));x+=220;}
-        else if(r<0.55){const w=randi(1,3)*20;things.push({k:"spike",x,w});x+=w+rand(200,320);}
-        else if(r<0.75){things.push({k:"crawl",x,y:GY,dir:-1,alive:true});x+=rand(220,320);}
-        else if(r<0.88&&speed>380){things.push({k:"drone",x,y:GY-58,alive:true,ph:Math.random()*6});x+=rand(260,340);}
+        if(r<0.12&&x<x1-LR*2-200){ // loop-de-loop
+          const cx=x+LR+40; things.push({k:"loop",x:cx,done:false});
+          for(let i=1;i<8;i++){const a=i*Math.PI/4;things.push({k:"ring",x:cx+LB*Math.sin(a),y:GY-LR+LB*Math.cos(a),loopRing:true});}
+          x=cx+LR+160;
+        }
+        else if(r<0.2){things.push({k:"spring",x,sq:0});for(let i=1;i<=5;i++){const tt=i*0.15;things.push({k:"ring",x:x+speed*tt,y:GY-17-(1100*tt-1200*tt*tt)});}x+=Math.max(300,speed*1.1);}
+        else if(r<0.28){things.push({k:"boost",x});x+=rand(200,260);}
+        else if(r<0.33){things.push({k:"power",x,y:GY-70,type:Math.random()<.5?"shield":"magnet"});x+=rand(160,220);}
+        else if(r<0.5) {ringRow(x,GY-30-(Math.random()<.4?70:0),randi(3,6));x+=220;}
+        else if(r<0.68){const w=randi(1,3)*20;things.push({k:"spike",x,w});x+=w+rand(200,320);}
+        else if(r<0.82){things.push({k:"crawl",x,y:GY,dir:-1,alive:true});x+=rand(220,320);}
+        else if(r<0.92&&speed>380){things.push({k:"drone",x,y:GY-58,alive:true,ph:Math.random()*6});x+=rand(260,340);}
         else x+=rand(120,200);
       }
       genX=x1;
     }
-    segs=segs.filter(s=>s.x1>cam-200); things=things.filter(o=>o.x>cam-200&&o.k!=="gone");
+    segs=segs.filter(s=>s.x1>cam-300); things=things.filter(o=>o.x>cam-300&&o.k!=="gone");
   }
-  function ringArc(cx,cy){for(let i=0;i<5;i++){const a=Math.PI*(i/4);things.push({k:"ring",x:cx+i*25,y:cy+Math.sin(a)*-30+30});}}
   function onGround(wx){return segs.some(s=>wx+12>=s.x0&&wx-12<=s.x1);}
+  const onPlat=(p,wx)=>wx+10>=p.x&&wx-10<=p.x+p.w;
+  function landing(wx,prevY,newY){
+    let best=null;
+    if(onGround(wx)&&prevY<=GY+4&&newY>=GY) best=GY;
+    for(const p of things) if(p.k==="plat"&&onPlat(p,wx)&&prevY<=p.y+4&&newY>=p.y&&(best===null||p.y<best)) best=p.y;
+    return best;
+  }
+  function supported(wx){ return pl.surf===GY ? onGround(wx) : things.some(p=>p.k==="plat"&&p.y===pl.surf&&onPlat(p,wx)); }
   function hit(){
     if(inv>0)return;
+    if(shield){shield=false;inv=1.2;pl.vy=-380;pl.ground=false;say("SHIELD POPPED!","#7fe8ff");return;}
     if(rings>0){
       for(let i=0;i<Math.min(rings,12);i++)parts.push({x:pl.x,y:pl.y-20,vx:rand(-260,260),vy:rand(-500,-200),life:1.2});
       rings=0;inv=1.6;pl.vy=-420;pl.ground=false;
     } else api.lose();
   }
+  function grab(o){o.k="gone";rings++;api.add(10);}
   function update(dt,inp){
-    t+=dt; speed=Math.min(720,speed+9*dt); cam+=speed*dt; if(inv>0)inv-=dt;
-    acc+=speed*dt; while(acc>=40){acc-=40;api.add(1);}
+    t+=dt; if(inv>0)inv-=dt; if(boost>0)boost-=dt; if(magnet>0)magnet-=dt;
+    for(const o of texts)o.life-=dt; texts=texts.filter(o=>o.life>0);
+    for(const p of parts){p.vy+=(p.streak?0:1200)*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;}
+    parts=parts.filter(p=>p.life>0);
+    for(const o of things) if(o.k==="spring"&&o.sq>0)o.sq-=dt;
+    // riding a loop: the camera holds still while the ball spins around the track
+    if(pl.loop){
+      const L=pl.loop; L.th+=(speed+160)*dt/LB; pl.spin+=dt*speed/14;
+      const bx=L.cx+LB*Math.sin(Math.min(L.th,Math.PI*2)), by=GY-LR+LB*Math.cos(Math.min(L.th,Math.PI*2));
+      pl.x=bx-cam; pl.y=by+16;
+      for(const o of things) if(o.k==="ring"&&Math.hypot(o.x-bx,o.y-by)<26) grab(o);
+      if(L.th>=Math.PI*2){pl.loop=null;pl.x=150;pl.y=GY;pl.ground=true;pl.surf=GY;pl.vy=0;boost=1.4;loopsDone++;api.add(200);say("LOOP-DE-LOOP! +200","#ffd23f");}
+      return;
+    }
+    speed=Math.min(720,speed+9*dt);
+    const spd=speed+(boost>0?260:0);
+    cam+=spd*dt; acc+=spd*dt; while(acc>=40){acc-=40;api.add(1);}
+    if(boost>0&&Math.random()<.6)parts.push({x:pl.x-10,y:pl.y-rand(6,30),vx:-spd*.6,vy:0,life:.25,streak:1});
     const wx=cam+pl.x;
-    if((inp.pressed.has("up")||inp.pressed.has("action"))&&pl.ground){pl.vy=-840;pl.ground=false;}
-    if(!pl.ground&&pl.vy<-320&&!(inp.held.up||inp.held.action))pl.vy=-320;
+    if((inp.pressed.has("up")||inp.pressed.has("action"))&&pl.ground){pl.vy=-840;pl.ground=false;pl.spring=false;}
+    if(!pl.ground&&!pl.spring&&pl.vy<-320&&!(inp.held.up||inp.held.action))pl.vy=-320;
     pl.roll=pl.ground&&inp.held.down;
     const prevY=pl.y;
     pl.vy+=2400*dt; pl.y+=pl.vy*dt;
-    if(pl.vy>=0&&prevY<=GY+4&&pl.y>=GY&&onGround(wx)){pl.y=GY;pl.vy=0;pl.ground=true;}
-    else if(pl.ground&&!onGround(wx)){pl.ground=false;}
+    const land=pl.vy>=0?landing(wx,prevY,pl.y):null;
+    if(land!==null){pl.y=land;pl.vy=0;pl.ground=true;pl.surf=land;pl.spring=false;}
+    else if(pl.ground&&!supported(wx)){pl.ground=false;}
     if(pl.y>H+60){api.lose();return;}
-    pl.spin+=dt*speed/18;
-    const top=pl.y-(pl.roll?20:34), L=wx-13, Rr=wx+13;
+    pl.spin+=dt*spd/18;
+    const top=pl.y-(pl.roll?20:34), L=wx-13, Rr=wx+13, feet=pl.y;
     for(const o of things){
-      if(o.k==="ring"){ if(Math.hypot(o.x-wx,o.y-(pl.y-17))<24){o.k="gone";rings++;api.add(10);} }
-      else if(o.k==="spike"){ if(Rr>o.x+3&&L<o.x+o.w-3&&pl.y>GY-16){hit();} }
+      if(o.k==="ring"){
+        if(magnet>0){const d=Math.hypot(o.x-wx,o.y-(pl.y-17));if(d<170){o.x+=(wx-o.x)/d*500*dt;o.y+=(pl.y-17-o.y)/d*500*dt;}}
+        if(Math.hypot(o.x-wx,o.y-(pl.y-17))<24) grab(o);
+      }
+      else if(o.k==="loop"){ if(!o.done&&pl.ground&&pl.surf===GY&&wx>=o.x){o.done=true;cam=o.x-150;pl.loop={cx:o.x,th:0};pl.ground=false;return;} }
+      else if(o.k==="spring"){ if(Rr>o.x-14&&L<o.x+14&&feet>GY-14&&pl.vy>=0&&prevY>=GY-30){pl.vy=-1100;pl.ground=false;pl.spring=true;o.sq=.25;api.add(20);say("BOING!","#ffd23f");} }
+      else if(o.k==="boost"){ if(!o.used&&pl.ground&&Rr>o.x-20&&L<o.x+20&&feet>GY-6){o.used=true;boost=2.2;api.add(25);say("SPEED BOOST!","#3fe0ff");} }
+      else if(o.k==="power"){ if(Math.hypot(o.x-wx,o.y-(pl.y-17))<30){o.k="gone";api.add(30);
+          if(o.type==="shield"){shield=true;say("SHIELD!","#7fe8ff");} else {magnet=10;say("RING MAGNET!","#ffd23f");}} }
+      else if(o.k==="spike"){ if(Rr>o.x+3&&L<o.x+o.w-3&&pl.y>GY-16&&pl.surf===GY){hit();} }
       else if(o.k==="crawl"&&o.alive){
         o.x-=50*dt;
         if(Rr>o.x-14&&L<o.x+14&&pl.y>GY-24&&top<GY){
-          if(pl.vy>0&&prevY<GY-14){o.alive=false;o.k="gone";api.add(50);pl.vy=-520;parts.push({x:pl.x,y:GY-12,vx:0,vy:-100,life:.5,pop:1});}
+          if(boost>0||(pl.vy>0&&prevY<GY-14)){o.alive=false;o.k="gone";api.add(50);if(boost<=0)pl.vy=-520;parts.push({x:pl.x,y:GY-12,vx:0,vy:-100,life:.5,pop:1});}
           else hit();
         }
       }
       else if(o.k==="drone"&&o.alive){
         const dy=o.y+Math.sin(t*4+o.ph)*5;
         if(Rr>o.x-16&&L<o.x+16&&top<dy+10&&pl.y>dy-10){
-          if(!pl.ground&&pl.vy>0&&prevY<dy-6){o.alive=false;o.k="gone";api.add(80);pl.vy=-520;}
+          if(boost>0||(!pl.ground&&pl.vy>0&&prevY<dy-6)){o.alive=false;o.k="gone";api.add(80);if(boost<=0)pl.vy=-520;parts.push({x:pl.x,y:dy,vx:0,vy:-100,life:.5,pop:1});}
           else hit();
         }
       }
     }
-    for(const p of parts){p.vy+=1200*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;}
-    parts=parts.filter(p=>p.life>0);
     gen();
+  }
+  function drawBall(g,x,cy,r){
+    g.save();g.translate(x,cy);g.rotate(pl.spin);g.fillStyle="#ff4fa3";g.beginPath();g.arc(0,0,r,0,7);g.fill();
+    g.strokeStyle="#ffd1ea";g.lineWidth=3;g.beginPath();g.arc(0,0,r-5,0,2);g.stroke();g.restore();
   }
   function draw(g){
     const sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,"#2a1660");sky.addColorStop(.6,"#c2408a");sky.addColorStop(1,"#ff9a5c");
     g.fillStyle=sky;g.fillRect(0,0,W,H);
     g.fillStyle="rgba(255,240,200,.85)";g.beginPath();g.arc(500,130,46,0,7);g.fill();
     hills(g,cam*0.15,300,60,"#5b2a8a",0.006);hills(g,cam*0.35,345,40,"#3c1d6e",0.011);
+    // loops sit behind everything else
+    for(const o of things) if(o.k==="loop"){const x=o.x-cam; if(x<-160||x>W+160)continue;
+      g.lineWidth=18;g.strokeStyle="#7a4320";g.beginPath();g.arc(x,GY-LR,LR+9,0,7);g.stroke();
+      g.lineWidth=6;g.strokeStyle="#3fd46a";g.beginPath();g.arc(x,GY-LR,LR+2,0,7);g.stroke();
+      g.strokeStyle="rgba(255,255,255,.35)";g.lineWidth=2;for(let a=0;a<12;a++){const an=a*Math.PI/6;g.beginPath();g.moveTo(x+Math.cos(an)*(LR+4),GY-LR+Math.sin(an)*(LR+4));g.lineTo(x+Math.cos(an)*(LR+16),GY-LR+Math.sin(an)*(LR+16));g.stroke();}
+      g.fillStyle="#7a4320";g.fillRect(x-14,GY-LR+LR+14,28,4);}
     for(const s of segs){
       const x0=s.x0-cam,x1=s.x1-cam; if(x1<-20||x0>W+20)continue;
       g.fillStyle="#7a4320";g.fillRect(x0,GY,x1-x0,H-GY);
@@ -216,6 +273,13 @@ function RunnerGame(api){
     for(const o of things){
       const x=o.x-cam; if(x<-40||x>W+40)continue;
       if(o.k==="ring"){const w=Math.abs(Math.cos(t*4+o.x*0.01))*9+2;g.strokeStyle="#ffd23f";g.lineWidth=3.5;g.beginPath();g.ellipse(x,o.y,w,10,0,0,7);g.stroke();}
+      else if(o.k==="plat"){g.fillStyle="#7a4320";roundRect(g,x,o.y,o.w,18,6);g.fill();g.fillStyle="#3fd46a";roundRect(g,x,o.y,o.w,8,4);g.fill();}
+      else if(o.k==="spring"){const s=o.sq>0?6:0;g.fillStyle="#9aa0c0";for(let i=0;i<3;i++)g.fillRect(x-10,GY-6-i*(5-s/3),20,2);g.fillStyle="#ffd23f";roundRect(g,x-16,GY-20+s,32,7,3);g.fill();g.fillStyle="#ff4f6e";g.fillRect(x-16,GY-14+s,32,3);}
+      else if(o.k==="boost"){g.fillStyle=o.used?"#2b5a7a":"#1d2f5a";roundRect(g,x-24,GY-5,48,7,3);g.fill();
+        for(let i=0;i<3;i++){g.fillStyle=o.used?"rgba(63,224,255,.3)":(Math.floor(t*8)%3===i?"#fff":"#3fe0ff");g.beginPath();g.moveTo(x-16+i*12,GY-4);g.lineTo(x-8+i*12,GY-1);g.lineTo(x-16+i*12,GY+2);g.fill();}}
+      else if(o.k==="power"){const y=o.y+Math.sin(t*3+o.x)*4;g.fillStyle="rgba(255,255,255,.18)";g.beginPath();g.arc(x,y,16,0,7);g.fill();g.strokeStyle="#fff";g.lineWidth=2;g.stroke();
+        if(o.type==="shield"){g.strokeStyle="#7fe8ff";g.lineWidth=3;g.beginPath();g.arc(x,y,8,0,7);g.stroke();}
+        else{g.strokeStyle="#ff4f6e";g.lineWidth=5;g.beginPath();g.arc(x,y-1,7,Math.PI,0);g.stroke();g.fillStyle="#ddd";g.fillRect(x-9.5,y-2,5,6);g.fillRect(x+4.5,y-2,5,6);}}
       else if(o.k==="spike"){g.fillStyle="#d9dcf0";for(let i=0;i<o.w;i+=20){g.beginPath();g.moveTo(x+i,GY);g.lineTo(x+i+10,GY-18);g.lineTo(x+i+20,GY);g.fill();}}
       else if(o.k==="crawl"){g.fillStyle="#ff4f6e";roundRect(g,x-15,GY-22,30,20,8);g.fill();g.fillStyle="#fff";g.fillRect(x-9,GY-17,6,6);g.fillStyle="#222";g.fillRect(x-9,GY-15,3,3);
         g.fillStyle="#333";for(let i=-1;i<=1;i++){g.beginPath();g.arc(x+i*9,GY-2,3.5,0,7);g.fill();}}
@@ -223,15 +287,16 @@ function RunnerGame(api){
         g.strokeStyle="#cfefff";g.lineWidth=2;g.beginPath();g.moveTo(x-18,y-12);g.lineTo(x+18,y-12);g.stroke();g.fillStyle="#07061a";g.fillRect(x-8,y-2,16,4);}
     }
     for(const p of parts){if(p.pop){g.fillStyle="rgba(255,255,255,"+p.life*2+")";g.beginPath();g.arc(p.x,p.y,16*(1-p.life),0,7);g.fill();}
+      else if(p.streak){g.fillStyle="rgba(63,224,255,"+p.life*3+")";g.fillRect(p.x,p.y,26,2);}
       else{g.strokeStyle="rgba(255,210,63,"+Math.min(1,p.life)+")";g.lineWidth=3;g.beginPath();g.ellipse(p.x,p.y,6,8,0,0,7);g.stroke();}}
     // player
     if(!(inv>0&&Math.floor(t*14)%2)){
       const x=pl.x,y=pl.y;
-      if(!pl.ground||pl.roll){
+      if(pl.loop){drawBall(g,x,y-16,16);}
+      else if(!pl.ground||pl.roll||boost>0){
         const r=pl.roll?12:16, cy=y-r-2;
-        g.fillStyle="rgba(255,79,163,.25)";for(let i=1;i<4;i++){g.beginPath();g.arc(x-i*10,cy,r-i*2,0,7);g.fill();}
-        g.save();g.translate(x,cy);g.rotate(pl.spin);g.fillStyle="#ff4fa3";g.beginPath();g.arc(0,0,r,0,7);g.fill();
-        g.strokeStyle="#ffd1ea";g.lineWidth=3;g.beginPath();g.arc(0,0,r-5,0,2);g.stroke();g.restore();
+        g.fillStyle=boost>0?"rgba(63,224,255,.3)":"rgba(255,79,163,.25)";for(let i=1;i<4;i++){g.beginPath();g.arc(x-i*10,cy,r-i*2,0,7);g.fill();}
+        drawBall(g,x,cy,r);
       } else {
         const step=Math.sin(t*speed/16);
         g.fillStyle="#2b2b55";g.fillRect(x-9+step*6,y-8,10,8);g.fillRect(x-1-step*6,y-8,10,8);
@@ -240,12 +305,18 @@ function RunnerGame(api){
         g.fillStyle="#fff";g.beginPath();g.ellipse(x+6,y-26,6,7,0,0,7);g.fill();g.fillStyle="#111";g.beginPath();g.arc(x+8,y-26,2.6,0,7);g.fill();
         g.fillStyle="#ffd1ea";g.beginPath();g.ellipse(x+5,y-14,7,4,0,0,7);g.fill();
       }
+      if(shield){g.strokeStyle="rgba(127,232,255,"+(.55+Math.sin(t*6)*.2)+")";g.lineWidth=3;g.beginPath();g.arc(x,y-18,26,0,7);g.stroke();g.fillStyle="rgba(127,232,255,.12)";g.fill();}
+      if(magnet>0&&Math.floor(t*6)%2){g.strokeStyle="rgba(255,210,63,.35)";g.lineWidth=1.5;g.beginPath();g.arc(x,y-18,34,0,7);g.stroke();}
     }
+    g.textAlign="center";g.font="20px Silkscreen, monospace";
+    texts.forEach((o,i)=>{g.fillStyle=o.col;g.globalAlpha=Math.min(1,o.life*2);g.fillText(o.txt,W/2,150-i*26-(1.3-o.life)*20);});g.globalAlpha=1;
     g.fillStyle="#ffd23f";g.font="16px Silkscreen, monospace";g.textAlign="left";g.fillText("RINGS "+rings,12,24);
-    g.fillStyle="rgba(255,255,255,.7)";g.font="11px Silkscreen, monospace";g.fillText(rings?"Rings protect you from one hit":"No rings: next hit ends the round",12,42);
+    g.fillStyle="rgba(255,255,255,.7)";g.font="11px Silkscreen, monospace";g.fillText(shield?"Shield is on: it blocks one hit":rings?"Rings protect you from one hit":"No rings: next hit ends the round",12,42);
+    let bx=12;const badge=(txt,col)=>{g.font="11px Silkscreen, monospace";const w=g.measureText(txt).width+12;g.fillStyle="rgba(10,8,26,.6)";roundRect(g,bx,52,w,18,5);g.fill();g.fillStyle=col;g.fillText(txt,bx+6,65);bx+=w+6;};
+    if(boost>0)badge("BOOST","#3fe0ff"); if(magnet>0)badge("MAGNET "+Math.ceil(magnet),"#ffd23f"); if(loopsDone)badge("LOOPS "+loopsDone,"#86f56a");
   }
   function hills(g,off,base,amp,col,f){g.fillStyle=col;g.beginPath();g.moveTo(0,H);for(let x=0;x<=W;x+=8){g.lineTo(x,base-Math.abs(Math.sin((x+off)*f))*amp-Math.sin((x+off)*f*2.3)*amp*.3);}g.lineTo(W,H);g.fill();}
-  return {reset,startLife,update,draw,hint:"Up, W, or Space to jump (hold for higher). Down to roll. Stomp enemies; rings protect you from one hit."};
+  return {reset,startLife,update,draw,hint:"Up, W, or Space to jump (hold for higher). Down to roll. Run into loops, bounce on springs, and hit blue arrow pads for a speed boost (boosting smashes enemies). Grab bubbles for a shield or ring magnet. Rings protect you from one hit."};
 }
 
 // ---------- BLOCK STACK ----------
@@ -989,28 +1060,49 @@ function DriveGame(api){
   const at=(px,py)=>{const x=Math.floor(px/TS),y=Math.floor(py/TS);return (x<0||y<0||x>=N||y>=N)?3:map[y][x];};
   const drivable=(px,py)=>{const v=at(px,py);return v===1||v===4;};
   const roadTiles=()=>{const out=[];for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(map[y][x]===1)out.push([x,y]);return out;};
-  let car,traffic,coins,job,hits,t=0,cam,flash=0,banner=0,roads,deliv=0,delivPts=0;
+  // The partnership: Dani & Rico's bond grows with every problem solved and drops with every crash.
+  const DUO="DANI & RICO", LEVELS=["ON THIN ICE","WORKING ON IT","PARTNERS","TIGHT CREW","LEGENDARY DUO"];
+  let solved=0,crashes=0,car,traffic,coins,job,bond=40,t=0,cam,flash=0,banner=0,bannerTxt="",roads,deliv=0,delivPts=0,scrapeCd=0,levelUp=0,bondFx=0;
+
+  // ---- Garage: cash earned in the city buys car upgrades. Saved per student name on this device. ----
+  const UP=[
+    {k:"engine",name:"Engine",what:"Higher top speed",cost:[150,400,900]},
+    {k:"grip",name:"Tires",what:"Sharper turns, less slowdown on grass",cost:[150,400,900]},
+    {k:"bumper",name:"Bumper",what:"Crashes hurt the partnership less",cost:[200,500,1000]},
+    {k:"magnet",name:"Coin magnet",what:"Pulls in coins from farther away",cost:[150,400,900]}];
+  const PAINT=[["Hot pink","#ff4fa3",0],["Neon lime","#86f56a",100],["Sunset","#ff9a3c",100],["Electric blue","#3fa8ff",150],["Grape","#b28dff",150],["Gold","#ffd23f",300]];
+  const gkey=()=>"aa-garage-"+(String(api.player?api.player():"")||"player").toLowerCase().replace(/[^a-z0-9]+/g,"-");
+  let gar,runCash=0,paid=false,cashPop=0,cashPopAmt=0;
+  function loadGar(){let s=null;try{s=JSON.parse(localStorage.getItem(gkey()));}catch{}
+    gar=Object.assign({cash:0,engine:0,grip:0,bumper:0,magnet:0,paint:"#ff4fa3",paints:["#ff4fa3"]},s||{});}
+  function saveGar(){try{localStorage.setItem(gkey(),JSON.stringify(gar));}catch{}}
+  function earn(n){n=Math.round(n);gar.cash+=n;runCash+=n;cashPop=1.2;cashPopAmt=n;saveGar();}
+  const money=n=>"$"+Math.round(n).toLocaleString("en-US");
+  const lvl=()=>Math.min(4,Math.floor(bond/20));
+  function hurt(n,msg){const before=lvl();bond=Math.max(0,bond-n);bondFx=-1;banner=1.3;bannerTxt=msg;if(bond<=0){api.lose();return true;}if(lvl()<before)levelUp=-1.6;return false;}
   function spot(){const r=roads[Math.floor(Math.random()*roads.length)];return{x:r[0]*TS+TS/2,y:r[1]*TS+TS/2};}
   function newJob(){ const p=spot(); let d; do{ d=spot(); }while(Math.hypot(d.x-p.x,d.y-p.y)<700); job={stage:"pickup",p,d,t:0}; }
   function reset(){ build(); roads=roadTiles(); coins=[];for(let i=0;i<40;i++)coins.push({...spot(),alive:true}); traffic=[]; for(let i=0;i<22;i++){const s=spot();const dirs=[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dy])=>drivable(s.x+dx*TS,s.y+dy*TS));const d=dirs[Math.floor(Math.random()*dirs.length)]||[1,0];
       traffic.push({x:s.x,y:s.y,dx:d[0],dy:d[1],sp:rand(70,120),col:["#f4f0ff","#ffd23f","#86f56a","#ff9a3c","#3fe0ff"][i%5]});}
-    newJob(); startLife(); }
-  function startLife(){ car={x:1.5*TS+TS,y:1.5*TS+TS,a:0,v:0}; hits=0; flash=1.2; banner=0; }
+    solved=0; crashes=0; runCash=0; paid=false; loadGar(); newJob(); startLife(); }
+  function startLife(){ car={x:1.5*TS+TS,y:1.5*TS+TS,a:0,v:0}; bond=40; flash=1.2; banner=0; levelUp=0; }
   function update(dt,inp){
-    t+=dt; if(flash>0)flash-=dt; if(banner>0)banner-=dt; if(deliv>0)deliv-=dt; job.t+=dt;
+    t+=dt; if(flash>0)flash-=dt; if(banner>0)banner-=dt; if(deliv>0)deliv-=dt; if(scrapeCd>0)scrapeCd-=dt; if(cashPop>0)cashPop-=dt; if(levelUp>0)levelUp=Math.max(0,levelUp-dt); else if(levelUp<0)levelUp=Math.min(0,levelUp+dt); bondFx*=Math.pow(0.1,dt); job.t+=dt;
     // Arrow keys point the way: the car turns to face that direction and drives there.
     const kx=(inp.held.right?1:0)-(inp.held.left?1:0), ky=(inp.held.down?1:0)-(inp.held.up?1:0);
     if(kx||ky){
       const want=Math.atan2(ky,kx); let diff=want-car.a; diff=Math.atan2(Math.sin(diff),Math.cos(diff));
-      const turn=7*dt; car.a+=clamp(diff,-turn,turn);
+      const turn=(7+gar.grip*1.6)*dt; car.a+=clamp(diff,-turn,turn);
       const facing=Math.cos(diff); // slow down while swinging around a sharp turn
-      car.v+=(facing>0.3?340:-260)*dt;
+      car.v+=(facing>0.3?340+gar.engine*50:-260)*dt;
     } else car.v*=Math.pow(0.25,dt);
-    car.v=clamp(car.v,0,280);
-    const off=at(car.x,car.y)===2?0.55:1; // grass slows you down
+    car.v=clamp(car.v,0,280+gar.engine*45);
+    const off=at(car.x,car.y)===2?0.55+gar.grip*0.12:1; // grass slows you down
     const nx=car.x+Math.cos(car.a)*car.v*dt*off, ny=car.y+Math.sin(car.a)*car.v*dt*off;
     const ok=(x,y)=>{for(const [ox,oy] of [[-9,-9],[9,-9],[-9,9],[9,9]]){const v=at(x+ox,y+oy);if(v===0||v===3)return false;}return true;};
-    if(ok(nx,ny)){car.x=nx;car.y=ny;} else if(ok(nx,car.y)){car.x=nx;car.v*=.6;} else if(ok(car.x,ny)){car.y=ny;car.v*=.6;} else car.v=0;
+    const speed=car.v;
+    if(ok(nx,ny)){car.x=nx;car.y=ny;} else { if(ok(nx,car.y)){car.x=nx;car.v*=.6;} else if(ok(car.x,ny)){car.y=ny;car.v*=.6;} else car.v=0;
+      if(speed>150&&scrapeCd<=0&&flash<=0){scrapeCd=1;crashes++; const dmg=6-gar.bumper; if(hurt(dmg,"SCRAPED A WALL! PARTNERSHIP -"+dmg))return;} }
     // traffic follows the roads and turns at corners
     for(const c of traffic){
       const tx=Math.floor(c.x/TS),ty=Math.floor(c.y/TS),cx=tx*TS+TS/2,cy=ty*TS+TS/2;
@@ -1020,15 +1112,19 @@ function DriveGame(api){
         if(opts.length&&(Math.random()<.35||!opts.some(([dx,dy])=>dx===c.dx&&dy===c.dy))){const o=opts[Math.floor(Math.random()*opts.length)];c.dx=o[0];c.dy=o[1];}
         else if(!opts.length){c.dx=-c.dx;c.dy=-c.dy;}}
       c.x+=c.dx*c.sp*dt;c.y+=c.dy*c.sp*dt;
-      if(flash<=0&&Math.hypot(c.x-car.x,c.y-car.y)<22){hits++;flash=1.5;car.v*=0.2;banner=1.2;
-        if(hits>=3){api.lose();return;}}
+      if(flash<=0&&Math.hypot(c.x-car.x,c.y-car.y)<22){flash=1.5;car.v*=0.2;
+        crashes++; const dmg=20-gar.bumper*4; if(hurt(dmg,"CRASH! PARTNERSHIP -"+dmg))return;}
     }
-    for(const k of coins) if(k.alive&&Math.hypot(k.x-car.x,k.y-car.y)<22){k.alive=false;api.add(5);}
+    const reach=[0,70,110,160][gar.magnet];
+    for(const k of coins){ if(!k.alive) continue; const d=Math.hypot(k.x-car.x,k.y-car.y);
+      if(reach&&d<reach&&d>1){k.x+=(car.x-k.x)/d*260*dt;k.y+=(car.y-k.y)/d*260*dt;}
+      if(d<22){k.alive=false;api.add(5);earn(10);} }
     if(coins.every(k=>!k.alive)) coins.forEach(k=>{Object.assign(k,spot());k.alive=true;});
     const tgt=job.stage==="pickup"?job.p:job.d;
     if(Math.hypot(tgt.x-car.x,tgt.y-car.y)<30){
       if(job.stage==="pickup"){job.stage="drop";job.t=0;}
-      else {const bonus=Math.max(0,Math.round(60-job.t))*3;delivPts=100+bonus;api.add(delivPts);newJob();deliv=1.6;}
+      else {const bonus=Math.max(0,Math.round(60-job.t))*3;delivPts=Math.round((100+bonus)*(1+lvl()*0.25));api.add(delivPts);earn(50*(1+lvl()*0.25));
+        solved++;const before=lvl();bond=Math.min(100,bond+12);bondFx=1;if(lvl()>before)levelUp=2;newJob();deliv=1.6;}
     }
     cam={x:clamp(car.x-W/2,0,N*TS-W),y:clamp(car.y-H/2,0,N*TS-H)};
   }
@@ -1051,10 +1147,11 @@ function DriveGame(api){
     for(const k of coins)if(k.alive){g.fillStyle="#ffd23f";g.beginPath();g.arc(k.x,k.y,6+Math.sin(t*6+k.x)*1,0,7);g.fill();}
     const tgt=job.stage==="pickup"?job.p:job.d, tc=job.stage==="pickup"?"#3fe0ff":"#86f56a";
     g.strokeStyle=tc;g.lineWidth=4;g.beginPath();g.arc(tgt.x,tgt.y,20+Math.sin(t*5)*4,0,7);g.stroke();
-    g.fillStyle=tc;g.font="bold 12px Atkinson Hyperlegible, sans-serif";g.textAlign="center";g.fillText(job.stage==="pickup"?"PICK UP":"DROP OFF",tgt.x,tgt.y-30);
+    g.fillStyle=tc;g.font="bold 12px Atkinson Hyperlegible, sans-serif";g.textAlign="center";g.fillText(job.stage==="pickup"?"PICK UP A PROBLEM":"SOLVE IT HERE",tgt.x,tgt.y-30);
+    if(job.stage==="pickup"){g.fillStyle="#f4f0ff";g.fillRect(tgt.x-8,tgt.y-10,16,20);g.fillStyle="#3d3466";g.font="bold 11px Atkinson Hyperlegible, sans-serif";g.fillText("x=?",tgt.x,tgt.y+4);}
     for(const c of traffic){g.save();g.translate(c.x,c.y);g.rotate(Math.atan2(c.dy,c.dx));g.fillStyle=c.col;roundRect(g,-12,-7,24,14,4);g.fill();g.fillStyle="rgba(0,0,0,.45)";g.fillRect(2,-5,6,10);g.restore();}
-    if(!(flash>0&&Math.floor(t*12)%2)){g.save();g.translate(car.x,car.y);g.rotate(car.a);g.fillStyle="#ff4fa3";roundRect(g,-14,-8,28,16,5);g.fill();
-      g.fillStyle="#1a1530";g.fillRect(3,-6,7,12);g.fillStyle="#ffe7b8";g.fillRect(12,-7,3,4);g.fillRect(12,3,3,4);g.restore();}
+    if(!(flash>0&&Math.floor(t*12)%2)){g.save();g.translate(car.x,car.y);g.rotate(car.a);if(gar.magnet&&!(t*4%2<1)){g.strokeStyle="rgba(255,210,63,.35)";g.lineWidth=2;g.beginPath();g.arc(0,0,18+gar.magnet*3,0,7);g.stroke();}if(gar.grip){g.fillStyle="#111";for(const [tx,ty] of [[-10,-10],[6,-10],[-10,7],[6,7]])g.fillRect(tx,ty,6,3);}g.fillStyle=gar.paint;roundRect(g,-14,-8,28,16,5);g.fill();if(gar.engine>=1){g.fillStyle="rgba(255,255,255,.85)";g.fillRect(-12,-1.5,22,3);}if(gar.engine>=2){g.fillStyle="#1a1530";g.fillRect(-17,-9,3,18);}if(gar.engine>=3&&car.v>200){g.fillStyle="rgba(255,154,60,.9)";g.beginPath();g.moveTo(-17,-4);g.lineTo(-26-Math.random()*6,0);g.lineTo(-17,4);g.fill();}if(gar.bumper){g.fillStyle="#c9c3e6";g.fillRect(13,-8,2+gar.bumper,16);}
+      g.fillStyle="#1a1530";g.fillRect(3,-6,7,12);g.fillStyle="#ffd9b0";g.beginPath();g.arc(-2,-3.5,2.6,0,7);g.arc(-2,3.5,2.6,0,7);g.fill();g.fillStyle="#ffe7b8";g.fillRect(12,-7,3,4);g.fillRect(12,3,3,4);g.restore();}
     g.restore();
     // arrow toward the target
     const dx=tgt.x-car.x,dy=tgt.y-car.y,d=Math.hypot(dx,dy);
@@ -1063,13 +1160,62 @@ function DriveGame(api){
     const ms=2.4,mx=W-N*ms-10,my=10;g.fillStyle="rgba(10,8,26,.75)";g.fillRect(mx-4,my-4,N*ms+8,N*ms+8);
     for(let y=0;y<N;y++)for(let x=0;x<N;x++){const v=map[y][x];if(v===1){g.fillStyle="#5d567a";g.fillRect(mx+x*ms,my+y*ms,ms,ms);}else if(v===3){g.fillStyle="#1f6f8b";g.fillRect(mx+x*ms,my+y*ms,ms,ms);}}
     g.fillStyle=tc;g.fillRect(mx+tgt.x/TS*ms-2,my+tgt.y/TS*ms-2,5,5);g.fillStyle="#ff4fa3";g.fillRect(mx+car.x/TS*ms-2,my+car.y/TS*ms-2,5,5);
-    g.fillStyle="rgba(10,8,26,.78)";roundRect(g,6,6,300,46,8);g.fill();
-    g.textAlign="left";g.fillStyle=tc;g.font="13px Silkscreen, monospace";g.fillText(job.stage==="pickup"?"GO TO THE BLUE PICK-UP":"DELIVER TO THE GREEN DROP-OFF",12,24);
-    g.fillStyle="#ff6170";g.fillText("DENTS "+"■".repeat(hits)+"□".repeat(Math.max(0,3-hits)),12,42);
-    if(banner>0){g.textAlign="center";g.font="28px Silkscreen, monospace";g.fillStyle="#ff6170";g.fillText("BUMP! WATCH THE TRAFFIC",W/2,H-40);}
-    if(deliv>0){g.textAlign="center";g.font="28px Silkscreen, monospace";g.fillStyle="#86f56a";g.fillText("DELIVERED! +"+delivPts,W/2,H-40);}
+    g.fillStyle="rgba(10,8,26,.78)";roundRect(g,6,6,316,70,8);g.fill();
+    g.textAlign="left";g.fillStyle=tc;g.font="13px Silkscreen, monospace";g.fillText(job.stage==="pickup"?"PICK UP A PROBLEM (BLUE)":"SOLVE IT AT THE GREEN SPOT",12,24);
+    const bc=bond<20?"#ff6170":bond<40?"#ff9a3c":bond<60?"#ffd23f":bond<80?"#86f56a":"#ff4fa3";
+    g.fillStyle="#f4f0ff";g.font="12px Silkscreen, monospace";g.fillText(DUO+" \u2665 "+LEVELS[lvl()],12,43);
+    g.fillStyle="rgba(255,255,255,.15)";roundRect(g,12,52,240,14,5);g.fill();
+    g.fillStyle=bc;roundRect(g,12,52,Math.max(6,240*bond/100),14,5);g.fill();
+    if(Math.abs(bondFx)>.05){g.strokeStyle=bondFx>0?"rgba(134,245,106,"+bondFx+")":"rgba(255,97,112,"+(-bondFx)+")";g.lineWidth=3;roundRect(g,10,50,244,18,6);g.stroke();}
+    g.fillStyle="#f4f0ff";g.font="11px Silkscreen, monospace";g.fillText("x"+(1+lvl()*0.25).toFixed(2).replace(/0$/,""),262,64);
+    g.fillStyle="rgba(10,8,26,.78)";roundRect(g,6,80,130,24,8);g.fill();g.fillStyle="#86f56a";g.font="13px Silkscreen, monospace";g.fillText("CASH "+money(gar.cash),12,97);
+    if(cashPop>0){g.fillStyle="rgba(134,245,106,"+Math.min(1,cashPop)+")";g.fillText("+"+money(cashPopAmt),142,97);}
+    g.textAlign="center";g.font="20px Silkscreen, monospace";
+    if(levelUp>0){g.fillStyle="#ff4fa3";g.fillText("PARTNERSHIP UP: "+LEVELS[lvl()],W/2,H-76);}
+    else if(levelUp<0){g.fillStyle="#ff9a3c";g.fillText("PARTNERSHIP DOWN: "+LEVELS[lvl()],W/2,H-76);}
+    if(banner>0){g.fillStyle="#ff6170";g.fillText(bannerTxt,W/2,H-40);}
+    else if(deliv>0){g.fillStyle="#86f56a";g.fillText("SOLVED! +"+delivPts+" \u00b7 PARTNERSHIP +12",W/2,H-40);}
   }
-  return {reset,startLife,update,draw,hint:"Press an arrow key to drive that way (up = up the screen). Let go to slow down. Pick up at the blue circle, deliver to the green one. Grab coins. Three bumps with traffic end the round."};
+  // End-of-run card: Dani & Rico are happy with hearts when the partnership held up, or in tears when it fell apart.
+  function endCard(){
+    if(!paid){paid=true;if(bond>0)earn(bond*2);}
+    const happy=bond>=40, c=bond<20?"#ff6170":bond<40?"#ff9a3c":bond<60?"#ffd23f":bond<80?"#86f56a":"#ff4fa3";
+    const face=(x,skin,hair)=>{
+      const eyes=happy?`<path d="M${x-13} 66 q6 -8 12 0 M${x+3} 66 q6 -8 12 0" stroke="#2a1f3d" stroke-width="3.5" fill="none" stroke-linecap="round"/>`
+        :`<circle cx="${x-7}" cy="66" r="3.6" fill="#2a1f3d"/><circle cx="${x+9}" cy="66" r="3.6" fill="#2a1f3d"/><path d="M${x-15} 61 l9 -4 M${x+17} 61 l-9 -4" stroke="#2a1f3d" stroke-width="3" stroke-linecap="round"/>`;
+      const mouth=happy?`<path d="M${x-10} 80 q11 13 22 0 z" fill="#7a2140"/>`:`<path d="M${x-9} 88 q10 -10 20 0" stroke="#2a1f3d" stroke-width="3.5" fill="none" stroke-linecap="round"/>`;
+      const extra=happy?`<ellipse cx="${x-17}" cy="77" rx="5" ry="3" fill="#ff7eb6" opacity=".6"/><ellipse cx="${x+19}" cy="77" rx="5" ry="3" fill="#ff7eb6" opacity=".6"/>`
+        :`<path class="tear" d="M${x-9} 72 q-4 7 0 10 q4 -3 0 -10z" fill="#5ec8ff"/><path class="tear t2" d="M${x+11} 72 q-4 7 0 10 q4 -3 0 -10z" fill="#5ec8ff"/>`;
+      return `<circle cx="${x+1}" cy="72" r="28" fill="${skin}"/>${hair}${eyes}${mouth}${extra}`;
+    };
+    // Dani: curly puff with a teal headband. Rico: swoopy hair and a backwards pink cap.
+    const dani=face(48,"#b97a52",`<circle cx="49" cy="34" r="17" fill="#3b2418"/><circle cx="35" cy="42" r="11" fill="#3b2418"/><circle cx="63" cy="42" r="11" fill="#3b2418"/><path d="M22 58 q27 -24 56 0" stroke="#3fe0ff" stroke-width="6" fill="none"/>`);
+    const rico=face(132,"#f0c49a",`<path d="M104 55 q-2 -26 28 -27 q30 1 28 27 z" fill="#ff4fa3"/><rect x="100" y="49" width="64" height="7" rx="3" fill="#d63d88"/><path d="M107 56 q8 -8 17 -3 q8 -7 17 -2 q8 -5 13 4" stroke="#5a3a22" stroke-width="5" fill="none" stroke-linecap="round"/>`);
+    const deco=happy?["M90 30","M20 14","M150 12"].map((m,i)=>`<path class="heart h${i}" d="${m} c-6 -8 -18 -2 -10 8 l10 10 l10 -10 c8 -10 -4 -16 -10 -8z" fill="#ff4fa3"/>`).join("")
+      :`<path d="M80 24 c-6 -8 -18 -2 -10 8 l10 10 l4 -12 l-6 -4z M80 24 c6 -8 18 -2 10 8 l-10 10 l2 -12 l-4 -4z" fill="#8a7aa8"/>`;
+    return `<div class="duo ${happy?"happy":"sad"}"><svg viewBox="0 0 180 112" width="220" role="img" aria-label="Dani and Rico ${happy?"smiling with hearts":"crying"}">${deco}${dani}${rico}</svg>
+      <div class="duo-name">DANI &amp; RICO · ${LEVELS[lvl()]}</div>
+      <div class="duo-bar"><span style="width:${Math.max(3,bond)}%;background:${c}"></span></div>
+      <div class="duo-sub">Partnership strength ${Math.round(bond)}/100 · ${solved} problem${solved===1?"":"s"} solved · ${crashes} crash${crashes===1?"":"es"}</div>
+      <div class="duo-sub">Cash this run: <b style="color:var(--good,#86f56a)">${money(runCash)}</b>${bond>0?` (includes a ${money(bond*2)} partnership bonus)`:""}</div>
+      <div class="duo-say">${happy?(bond>=80?"Best. Run. Ever.":"Great teamwork out there!"):(bond<=0?"The partnership broke up… drive careful next time!":"That was a rough ride…")}</div></div>`;
+  }
+  function garage(root){
+    if(!root) return;
+    const draw=()=>{
+      root.innerHTML=`<div class="garage"><div class="garage-head"><b>GARAGE</b><span>Cash: <b>${money(gar.cash)}</b></span></div>
+        ${UP.map(u=>{const lv=gar[u.k],c=u.cost[lv];return `<div class="gup"><div><b>${u.name}</b> <span class="pips">${"●".repeat(lv)}${"○".repeat(3-lv)}</span><small>${u.what}</small></div>
+          ${lv>=3?`<span class="maxed">MAXED</span>`:`<button type="button" class="btn small" data-up="${u.k}" ${gar.cash<c?"disabled":""}>Upgrade ${money(c)}</button>`}</div>`;}).join("")}
+        <div class="gup"><div><b>Paint</b><small>Pick a color. Buy new ones with cash.</small></div><div class="swatches">${PAINT.map(([n,c,p])=>{const own=gar.paints.includes(c);
+          return `<button type="button" class="sw${gar.paint===c?" on":""}" data-paint="${c}" style="--sw:${c}" ${!own&&gar.cash<p?"disabled":""} title="${n}${own?"":" · "+money(p)}" aria-label="${n}${own?"":", costs "+money(p)}">${own?"":`<span>${money(p)}</span>`}</button>`;}).join("")}</div></div>
+        <p class="gnote">Upgrades are saved for ${api.player&&api.player()?"your name":"you"} on this computer and work in your next run.</p></div>`;
+      root.querySelectorAll("[data-up]").forEach(b=>b.addEventListener("click",()=>{const u=UP.find(x=>x.k===b.dataset.up),c=u.cost[gar[u.k]];if(gar[u.k]<3&&gar.cash>=c){gar.cash-=c;gar[u.k]++;saveGar();draw();}}));
+      root.querySelectorAll("[data-paint]").forEach(b=>b.addEventListener("click",()=>{const c=b.dataset.paint,p=PAINT.find(x=>x[1]===c)[2];
+        if(!gar.paints.includes(c)){if(gar.cash<p)return;gar.cash-=p;gar.paints.push(c);}gar.paint=c;saveGar();draw();}));
+    };
+    draw();
+  }
+  return {reset,startLife,update,draw,endCard,garage,hint:"Dani and Rico are a team. Press an arrow key to drive that way and let go to slow down. Pick up a math problem at the blue circle and solve it at the green one to grow the partnership (and your points multiplier). Crashes and scrapes hurt it. If it hits zero, the round ends. Earn cash from problems and coins, then upgrade your car in the garage after the run."};
 }
 
 function roundRect(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
@@ -1078,13 +1224,13 @@ export function bigText(g,s,c){g.textAlign="center";g.font="40px Silkscreen, mon
 
 export const GAMES={
   maze:{name:"Maze Muncher",desc:"Clear the maze. Dodge the bugs.",color:"var(--yellow)",make:MazeGame},
-  rush:{name:"Ring Rush",desc:"Run fast, jump gaps, grab rings.",color:"var(--pink)",make:RunnerGame},
+  rush:{name:"Ring Rush",desc:"Run loops, bounce on springs, grab rings.",color:"var(--pink)",make:RunnerGame},
   stack:{name:"Block Stack",desc:"Drop blocks and clear lines.",color:"var(--violet)",make:StackGame},
   snake:{name:"Snake",desc:"Eat, grow, don't bite yourself.",color:"var(--lime)",make:SnakeGame},
   brick:{name:"Brick Breaker",desc:"Bounce the ball, smash bricks.",color:"var(--orange)",make:BrickGame},
   hop:{name:"Sproutish",desc:"Hop through garden levels. Reach the watering can.",color:"var(--cyan)",make:api=>HopGame(api,"sprout")},
   rare:{name:"Crillion",desc:"Name something that fits. Rare answers score big.",color:"var(--yellow)",make:RareGame},
   word:{name:"Wuhrdle",desc:"Crack the five-letter word in six guesses.",color:"var(--lime)",make:WordGame},
-  drive:{name:"Grand Theft Algebra",desc:"Cruise a neon city and make deliveries.",color:"var(--pink)",make:DriveGame}
+  drive:{name:"Grand Theft Algebra",desc:"Grow Dani & Rico's partnership by solving problems around the city.",color:"var(--pink)",make:DriveGame}
 };
 

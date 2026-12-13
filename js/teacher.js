@@ -106,7 +106,7 @@ async function startEdit(c){
   draft = null; editing = c.code; removedImgs = []; imgCache = {};
   setDraft(c.questions.map(q => ({ ...q, wrong:[...(q.wrong || [])] })), "class " + c.code);
   if(c.questions.some(q => q.imgId)){ try { imgCache = await data.getImages(c.code); renderQList(); } catch(e){ console.warn(e); } }
-  $("#t-title").value = c.title || ""; $("#t-mode").value = c.mode || "auto"; $("#t-misses").value = String(c.misses || 3); $("#t-time").value = String(c.playTime ?? 45);
+  $("#t-title").value = c.title || ""; $("#t-mode").value = c.mode || "auto"; $("#t-misses").value = String(c.misses || 3); $("#t-time").value = String(c.playTime ?? 45); $("#t-skip").value = c.skip === false ? "0" : "1";
   $("#t-step2").textContent = "2 · Update class " + c.code; $("#t-create").textContent = "Save changes"; $("#t-cancel-edit").hidden = false;
   $("#t-create-msg").className = "msg"; $("#t-create-msg").textContent = "Saving keeps the same code and all student progress. Load a new file or paste to replace the questions.";
   $("#t-newcode").hidden = true; $("#t-title").focus();
@@ -180,7 +180,7 @@ document.addEventListener("paste", e => {
 });
 async function handleFile(file){
   const msg = $("#t-parse-msg"); msg.className = "msg"; msg.textContent = "Reading " + file.name + "…";
-  try { setDraft(await readQuestionFile(file), file.name); }
+  try { const qs = await readQuestionFile(file); setDraft(qs, file.name); if(qs.title && !editing) $("#t-title").value = qs.title; }
   catch(e){ msg.className = "msg err"; msg.textContent = e && e.message && e.message.length > 20 ? e.message : "That file couldn't be read. Try saving it as CSV, or paste the questions below."; }
 }
 $("#t-file").addEventListener("change", e => { const f = e.target.files[0]; if(f) handleFile(f); e.target.value = ""; });
@@ -188,12 +188,12 @@ const drop = $("#drop");
 drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if(f) handleFile(f); });
-$("#t-parse").addEventListener("click", () => setDraft(parseText($("#t-paste").value), "pasted text"));
+$("#t-parse").addEventListener("click", () => { try { setDraft(parseText($("#t-paste").value), "pasted text"); } catch(e){ $("#t-parse-msg").className = "msg err"; $("#t-parse-msg").textContent = e.message; } });
 
 $("#t-create").addEventListener("click", async () => {
   const m = $("#t-create-msg"); m.className = "msg";
   if(!draft){ m.className = "msg err"; m.textContent = "Add questions first: choose a file or paste them."; return; }
-  const settings = { title:$("#t-title").value.trim().slice(0,60) || "Class set", mode:$("#t-mode").value, misses:+$("#t-misses").value, playTime:+$("#t-time").value, questions:draft };
+  const settings = { title:$("#t-title").value.trim().slice(0,60) || "Class set", mode:$("#t-mode").value, misses:+$("#t-misses").value, playTime:+$("#t-time").value, skip:$("#t-skip").value !== "0", questions:draft };
   const btn = $("#t-create"); btn.disabled = true; m.textContent = "Saving…";
   try {
     const code = editing || await data.freeCode();
@@ -232,12 +232,14 @@ function computeStats(rs){
   const st = new Map(), qs = new Map();
   for(const r of [...rs].reverse()){ // oldest first so latest name wins
     let s = st.get(r.nameKey);
-    if(!s){ s = { key:r.nameKey, name:r.name, runs:0, right:0, wrong:0, best:{}, top:0, topGame:null, last:0, missed:new Map(), list:[] }; st.set(r.nameKey, s); }
+    if(!s){ s = { key:r.nameKey, name:r.name, runs:0, right:0, wrong:0, skipped:0, best:{}, top:0, topGame:null, last:0, missed:new Map(), skips:new Map(), list:[] }; st.set(r.nameKey, s); }
     s.name = r.name; s.runs++; s.right += r.right || 0; s.wrong += r.wrong || 0; s.last = Math.max(s.last, r.t || 0); s.list.push(r);
     if((r.score || 0) > (s.best[r.game] || 0)) s.best[r.game] = r.score;
     if((r.score || 0) >= s.top){ s.top = r.score || 0; s.topGame = r.game; }
+    r.skipped = (r.answers || []).filter(a => a.skipped).length; s.skipped += r.skipped;
     for(const a of r.answers || []){
-      let q = qs.get(a.q); if(!q){ q = { q:a.q, a:a.a, asked:0, right:0, givens:new Map(), who:new Set() }; qs.set(a.q, q); }
+      let q = qs.get(a.q); if(!q){ q = { q:a.q, a:a.a, asked:0, right:0, skipped:0, skippers:new Set(), givens:new Map(), who:new Set() }; qs.set(a.q, q); }
+      if(a.skipped){ q.skipped++; q.skippers.add(r.name); let k = s.skips.get(a.q); if(!k){ k = { q:a.q, a:a.a, count:0 }; s.skips.set(a.q, k); } k.count++; continue; }
       q.asked++; if(a.ok) q.right++; else { q.givens.set(a.given, (q.givens.get(a.given) || 0) + 1); q.who.add(r.name); }
       if(!a.ok){ let m = s.missed.get(a.q); if(!m){ m = { q:a.q, a:a.a, count:0, givens:[] }; s.missed.set(a.q, m); } m.count++; if(!m.givens.includes(a.given)) m.givens.push(a.given); }
     }
@@ -247,23 +249,23 @@ function computeStats(rs){
 }
 function renderEmptyProgress(){ runs = []; stats = computeStats([]); renderProgress(); }
 function renderProgress(){
-  const S = stats.students, totR = S.reduce((n,s) => n + s.right, 0), totW = S.reduce((n,s) => n + s.wrong, 0);
+  const S = stats.students, totR = S.reduce((n,s) => n + s.right, 0), totW = S.reduce((n,s) => n + s.wrong, 0), totS = S.reduce((n,s) => n + s.skipped, 0);
   const active7 = S.filter(s => s.last > Date.now() - 7*864e5).length;
   $("#p-tiles").innerHTML = [
     ["Students", S.length, active7 + " played this week"],
     ["Runs", runs.length, runs.length ? "Last " + fmtDate(runs[0].t) : "None yet"],
-    ["Questions answered", totR + totW, totR + " right · " + totW + " wrong"],
+    ["Questions answered", totR + totW, totR + " right · " + totW + " wrong" + (totS ? " · " + totS + " skipped" : "")],
     ["Class accuracy", pct(totR, totR + totW) == null ? "—" : pct(totR, totR + totW) + "%", "Right answers ÷ all answers"]
   ].map(([l,v,s]) => `<div class="tile"><small>${l}</small><b>${v}</b><span>${esc(s)}</span></div>`).join("");
   renderStudents(); renderDetail(); renderQuestions(); renderBests();
 }
-const COLS = [["name","Student"],["runs","Runs"],["right","Right"],["wrong","Wrong"],["acc","Accuracy"],["top","Best score"],["last","Last played"]];
+const COLS = [["name","Student"],["runs","Runs"],["right","Right"],["wrong","Wrong"],["skipped","Skipped"],["acc","Accuracy"],["top","Best score"],["last","Last played"]];
 function renderStudents(){
   const t = $("#p-students"), S = [...stats.students];
   S.sort((a,b) => { const x = a[sort.key], y = b[sort.key]; return (typeof x === "string" ? x.localeCompare(y) : (x ?? -1) - (y ?? -1)) * sort.dir; });
   t.innerHTML = `<thead><tr>${COLS.map(([k,l]) => `<th class="${k === "name" ? "" : "num"}"><button type="button" data-k="${k}" ${sort.key === k ? `aria-sort="${sort.dir > 0 ? "ascending" : "descending"}"` : ""}>${l}</button></th>`).join("")}</tr></thead>
-    <tbody>${S.length ? S.map(s => `<tr class="click${selStudent === s.key ? " sel" : ""}" data-s="${esc(s.key)}" tabindex="0"><td>${esc(s.name)}</td><td class="num">${s.runs}</td><td class="num">${s.right}</td><td class="num">${s.wrong}</td><td class="num">${accPill(s.acc)}</td><td class="num">${s.top} ${s.topGame ? gtag(s.topGame) : ""}</td><td class="num">${fmtDate(s.last)}</td></tr>`).join("")
-      : `<tr><td colspan="7" class="empty">No students have finished a run in this class yet.</td></tr>`}</tbody>`;
+    <tbody>${S.length ? S.map(s => `<tr class="click${selStudent === s.key ? " sel" : ""}" data-s="${esc(s.key)}" tabindex="0"><td>${esc(s.name)}</td><td class="num">${s.runs}</td><td class="num">${s.right}</td><td class="num">${s.wrong}</td><td class="num">${s.skipped}</td><td class="num">${accPill(s.acc)}</td><td class="num">${s.top} ${s.topGame ? gtag(s.topGame) : ""}</td><td class="num">${fmtDate(s.last)}</td></tr>`).join("")
+      : `<tr><td colspan="8" class="empty">No students have finished a run in this class yet.</td></tr>`}</tbody>`;
   t.querySelectorAll("th button").forEach(b => b.addEventListener("click", () => { const k = b.dataset.k; sort = { key:k, dir: sort.key === k ? -sort.dir : (k === "name" ? 1 : -1) }; renderStudents(); }));
   t.querySelectorAll("tr.click").forEach(tr => { const go = () => { selStudent = selStudent === tr.dataset.s ? null : tr.dataset.s; renderStudents(); renderDetail(); if(selStudent) $("#p-detail").scrollIntoView({ behavior:"smooth", block:"nearest" }); };
     tr.addEventListener("click", go); tr.addEventListener("keydown", e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); go(); } }); });
@@ -272,11 +274,11 @@ function renderDetail(){
   const box = $("#p-detail"), s = stats.students.find(x => x.key === selStudent);
   if(!s){ box.hidden = true; return; }
   box.hidden = false;
-  const missed = [...s.missed.values()].sort((a,b) => b.count - a.count);
+  const missed = [...s.missed.values()].sort((a,b) => b.count - a.count), skips = [...s.skips.values()].sort((a,b) => b.count - a.count);
   box.innerHTML = `<div class="detail-head"><h2>${esc(s.name)}</h2><button class="btn ghost small" type="button" id="d-close">Close</button></div>
     <div class="tiles" style="margin-bottom:16px">
       <div class="tile"><small>Runs</small><b>${s.runs}</b><span>Last ${fmtDate(s.last)}</span></div>
-      <div class="tile"><small>Accuracy</small><b>${s.acc ?? "—"}${s.acc != null ? "%" : ""}</b><span>${s.right} right · ${s.wrong} wrong</span></div>
+      <div class="tile"><small>Accuracy</small><b>${s.acc ?? "—"}${s.acc != null ? "%" : ""}</b><span>${s.right} right · ${s.wrong} wrong${s.skipped ? " · " + s.skipped + " skipped" : ""}</span></div>
       <div class="tile"><small>Best score</small><b>${s.top}</b><span>${s.topGame ? esc(gname(s.topGame)) : ""}</span></div>
       <div class="tile"><small>Questions missed</small><b>${missed.length}</b><span>Different questions</span></div>
     </div>
@@ -284,18 +286,22 @@ function renderDetail(){
     <div class="tablewrap" style="margin-bottom:16px"><table class="data"><thead><tr><th>Question</th><th>Correct answer</th><th>Their answer</th><th class="num">Times missed</th></tr></thead><tbody>
     ${missed.length ? missed.map(m => `<tr><td class="wrap">${esc(m.q)}</td><td>${esc(m.a)}</td><td class="given">${m.givens.map(esc).join(", ")}</td><td class="num">${m.count}</td></tr>`).join("") : `<tr><td colspan="4" class="empty">No missed questions.</td></tr>`}
     </tbody></table></div>
+    ${skips.length ? `<h3 style="margin-bottom:8px">Questions skipped</h3>
+    <div class="tablewrap" style="margin-bottom:16px"><table class="data"><thead><tr><th>Question</th><th>Correct answer</th><th class="num">Times skipped</th></tr></thead><tbody>
+    ${skips.map(k => `<tr><td class="wrap">${esc(k.q)}</td><td>${esc(k.a)}</td><td class="num">${k.count}</td></tr>`).join("")}
+    </tbody></table></div>` : ""}
     <h3 style="margin-bottom:8px">Runs</h3>
-    <div class="tablewrap"><table class="data"><thead><tr><th>When</th><th>Game</th><th class="num">Score</th><th class="num">Right</th><th class="num">Wrong</th></tr></thead><tbody>
-    ${[...s.list].reverse().map(r => `<tr><td>${fmtDate(r.t)}</td><td>${gtag(r.game)}</td><td class="num">${r.score}</td><td class="num">${r.right}</td><td class="num">${r.wrong}</td></tr>`).join("")}
+    <div class="tablewrap"><table class="data"><thead><tr><th>When</th><th>Game</th><th class="num">Score</th><th class="num">Right</th><th class="num">Wrong</th><th class="num">Skipped</th></tr></thead><tbody>
+    ${[...s.list].reverse().map(r => `<tr><td>${fmtDate(r.t)}</td><td>${gtag(r.game)}</td><td class="num">${r.score}</td><td class="num">${r.right}</td><td class="num">${r.wrong}</td><td class="num">${r.skipped || 0}</td></tr>`).join("")}
     </tbody></table></div>`;
   $("#d-close").addEventListener("click", () => { selStudent = null; renderStudents(); renderDetail(); });
 }
 function renderQuestions(){
-  const Q = stats.questions.map(q => ({ ...q, p:pct(q.right, q.asked) })).sort((a,b) => a.p - b.p || b.asked - a.asked);
-  $("#p-questions").innerHTML = `<thead><tr><th>Question</th><th>Correct answer</th><th class="num">Asked</th><th class="num">Correct</th><th>Most common wrong answer</th><th>Missed by</th></tr></thead><tbody>
+  const Q = stats.questions.map(q => ({ ...q, p:pct(q.right, q.asked) })).sort((a,b) => (a.p ?? 101) - (b.p ?? 101) || b.skipped - a.skipped || b.asked - a.asked);
+  $("#p-questions").innerHTML = `<thead><tr><th>Question</th><th>Correct answer</th><th class="num">Answered</th><th class="num">Correct</th><th>Most common wrong answer</th><th>Missed by</th><th>Skipped by</th></tr></thead><tbody>
     ${Q.length ? Q.map(q => { const top = [...q.givens.entries()].sort((a,b) => b[1] - a[1])[0];
-      return `<tr><td class="wrap">${esc(q.q)}</td><td>${esc(q.a)}</td><td class="num">${q.asked}</td><td class="num">${accPill(q.p)}</td><td class="given">${top ? esc(top[0]) + (top[1] > 1 ? ` (${top[1]}×)` : "") : "—"}</td><td class="wrap" style="min-width:10em">${[...q.who].map(esc).join(", ") || "—"}</td></tr>`; }).join("")
-      : `<tr><td colspan="6" class="empty">Question results show up after students play.</td></tr>`}</tbody>`;
+      return `<tr><td class="wrap">${esc(q.q)}</td><td>${esc(q.a)}</td><td class="num">${q.asked}</td><td class="num">${accPill(q.p)}</td><td class="given">${top ? esc(top[0]) + (top[1] > 1 ? ` (${top[1]}×)` : "") : "—"}</td><td class="wrap" style="min-width:10em">${[...q.who].map(esc).join(", ") || "—"}</td><td class="wrap" style="min-width:8em">${q.skipped ? `<b>${q.skipped}×</b> ` + [...q.skippers].map(esc).join(", ") : "—"}</td></tr>`; }).join("")
+      : `<tr><td colspan="7" class="empty">Question results show up after students play.</td></tr>`}</tbody>`;
 }
 function renderBests(){
   $("#p-bests").innerHTML = Object.entries(GAMES).map(([gid,g]) => {
@@ -308,9 +314,9 @@ function renderBests(){
 $("#p-export").addEventListener("click", () => {
   const code = $("#p-class").value; if(!runs.length){ $("#p-msg").className = "msg err"; $("#p-msg").textContent = "There are no runs to download yet."; return; }
   const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const lines = [["Date","Student","Game","Score","Right","Wrong","Accuracy %","Missed questions"].join(",")];
-  for(const r of runs) lines.push([new Date(r.t).toLocaleString(), r.name, gname(r.game), r.score, r.right, r.wrong, pct(r.right, r.right + r.wrong) ?? "",
-    (r.answers || []).filter(a => !a.ok).map(a => `${a.q} (answered: ${a.given}; correct: ${a.a})`).join(" | ")].map(q).join(","));
+  const lines = [["Date","Student","Game","Score","Right","Wrong","Skipped","Accuracy %","Missed questions","Skipped questions"].join(",")];
+  for(const r of runs) lines.push([new Date(r.t).toLocaleString(), r.name, gname(r.game), r.score, r.right, r.wrong, (r.answers || []).filter(a => a.skipped).length, pct(r.right, r.right + r.wrong) ?? "",
+    (r.answers || []).filter(a => !a.ok && !a.skipped).map(a => `${a.q} (answered: ${a.given}; correct: ${a.a})`).join(" | "), (r.answers || []).filter(a => a.skipped).map(a => a.q).join(" | ")].map(q).join(","));
   const url = URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], { type:"text/csv" }));
   const a = document.createElement("a"); a.href = url; a.download = `answer-arcade-${code}-${new Date().toISOString().slice(0,10)}.csv`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);

@@ -9,7 +9,7 @@ const store = {
   set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
 
-const NO_SET = { code:null, title:"", questions:[], mode:"auto", misses:3, playTime:45 }; // nothing chosen yet
+const NO_SET = { code:null, title:"", questions:[], mode:"auto", misses:3, playTime:45, skip:true }; // nothing chosen yet
 let ctxSet = NO_SET;
 let nick = store.get("aa-nick") || "";
 let board = [], boardState = "idle", unwatch = null, boardGame = "maze";
@@ -23,8 +23,9 @@ const release = k => { input.held[k] = false; };
 
 /* ---------------- controller ---------------- */
 const cv = $("#cv"), cx = cv.getContext("2d"), overlay = $("#overlay");
-const A = { set:NO_SET, gid:null, game:null, state:"idle", score:0, misses:0, right:0, paused:false, token:0, readyT:0, queue:[], mcKeys:null, best:0, answers:[], timeLeft:0, needLife:true };
+const A = { set:NO_SET, gid:null, game:null, state:"idle", score:0, misses:0, right:0, skipped:0, paused:false, token:0, readyT:0, queue:[], mcKeys:null, best:0, answers:[], timeLeft:0, needLife:true };
 const api = {
+  player(){ return nick; }, // used by games that save things per student on this device
   add(n){ A.score += n; $("#hud-score").textContent = A.score; },
   lose(){
     if(A.state !== "playing") return;
@@ -57,7 +58,7 @@ function startRun(gid){
   if(ctxSet.code && !nick){ jm.className = "msg err"; jm.textContent = "Type your name first so your teacher can see your progress."; $("#join-nick").focus(); scrollTo({ top:0, behavior:"smooth" }); return; }
   A.set = ctxSet; // this run keeps using this set even if the page changes sets in the background
   A.token++; A.gid = gid; A.game = GAMES[gid].make(api); A.game.reset();
-  Object.assign(A, { score:0, misses:0, right:0, paused:false, queue:shuffle(A.set.questions.map((_,i)=>i)), curQ:null, answers:[], timeLeft:0, needLife:true }); showTime();
+  Object.assign(A, { score:0, misses:0, right:0, skipped:0, paused:false, queue:shuffle(A.set.questions.map((_,i)=>i)), curQ:null, answers:[], timeLeft:0, needLife:true }); showTime();
   A.best = getBest(gid);
   $("#hud-game").textContent = GAMES[gid].name; $("#hud-game").style.color = GAMES[gid].color;
   $("#hud-score").textContent = "0"; $("#hud-best").textContent = A.best; $("#hud-right").textContent = "0";
@@ -105,13 +106,15 @@ function askQuestion(repeat){
     if(!wrong.length) wrong = shuffle([...new Set(A.set.questions.map(o => displayAnswer(o.a)).filter(a => a && normalize(a) !== normalize(disp)))]).slice(0,3);
     if(!wrong.length) mc = false; else choices = shuffle([disp, ...wrong]);
   }
-  const left = A.set.misses - A.misses, num = A.right + A.misses + 1, total = A.set.questions.length;
+  const left = A.set.misses - A.misses, num = A.right + A.misses + A.skipped + 1, total = A.set.questions.length;
   const body = mc
     ? `<div class="choices">${choices.map((c,i)=>`<button class="choice" type="button" data-i="${i}"><span class="k">${i+1}</span><span>${esc(c)}</span></button>`).join("")}</div>`
     : `<form class="typed" id="typed-form" autocomplete="off"><input type="text" id="typed-in" placeholder="Type your answer" aria-label="Your answer" maxlength="100"><button class="btn" type="submit">Check</button></form>`;
   const pic = q.imgId ? (pics[q.imgId] ? `<button type="button" class="qimg" id="qimg"><img src="${pics[q.imgId]}" alt="Picture for this question"><span class="zoom">Tap to enlarge</span></button>` : `<div class="qimg loading" id="qimg">Loading picture…</div>`) : "";
-  showOverlay(`<div class="qcard"><div class="qlabel">QUESTION ${num} OF ${total} · ${left} MISS${left===1?"":"ES"} LEFT</div>${q.notes ? `<div class="qnotes">Notes: ${esc(q.notes)}</div>` : ""}<div class="qtext">${esc(q.q)}</div>${pic}${body}<p class="msg" style="font-size:.85rem">${mc ? "Tap an answer or press 1–"+choices.length+"." : "Press Enter to check."}</p></div>`);
+  showOverlay(`<div class="qcard"><div class="qlabel">QUESTION ${num} OF ${total} · ${left} MISS${left===1?"":"ES"} LEFT</div>${q.notes ? `<div class="qnotes">Notes: ${esc(q.notes)}</div>` : ""}<div class="qtext">${esc(q.q)}</div>${pic}${body}<p class="msg" style="font-size:.85rem">${mc ? "Tap an answer or press 1–"+choices.length+"." : "Press Enter to check."}</p>${A.set.skip !== false ? `<button class="skipbtn" type="button" id="btn-skip">Haven't learned this yet? Skip it</button>` : ""}</div>`);
   wirePic(q);
+  const sk = $("#btn-skip");
+  if(sk) sk.addEventListener("click", () => { if(A.state !== "question") return; skipQuestion(q, disp); });
   if(mc){
     A.mcKeys = choices;
     overlay.querySelectorAll(".choice").forEach(b => b.addEventListener("click", () => {
@@ -128,6 +131,16 @@ function askQuestion(repeat){
     f.addEventListener("submit", e => { e.preventDefault(); if(!inp.value.trim() || A.state !== "question") return; A.state = "answered";
       const ok = isRight(inp.value, q.a); A.answers.push({ q:q.q, a:disp, ok, given:inp.value.trim() }); resolve(ok, disp); });
   }
+}
+// Skipping costs no miss and earns no play time. It is saved so the teacher can see it.
+function skipQuestion(q, disp){
+  A.state = "answered"; A.mcKeys = null; const tok = A.token;
+  A.skipped++; A.answers.push({ q:q.q, a:disp, ok:false, given:"", skipped:true });
+  const last = !A.queue.length;
+  showOverlay(`<div class="qcard center"><div class="big" style="color:var(--yellow)">SKIPPED</div><p style="color:var(--muted)">No problem. Your teacher will see that you skipped it, and it doesn't count as a miss. Answer the next one to earn play time.</p>
+    <button class="btn" type="button" id="btn-next">${last ? "See my score" : "Next question"}</button></div>`);
+  const b = $("#btn-next"); b.focus({ preventScroll:true });
+  b.addEventListener("click", () => { if(tok !== A.token) return; last ? endRun() : askQuestion(); });
 }
 function resolve(ok, disp){
   A.state = "answered"; A.mcKeys = null; const tok = A.token;
@@ -152,9 +165,10 @@ function resolve(ok, disp){
 async function endRun(){
   A.state = "over"; const tok = A.token, gid = A.gid, score = A.score;
   const finished = !A.queue.length && A.misses < A.set.misses;
-  showOverlay(`<div class="qcard center"><div class="qlabel">${finished ? "ALL QUESTIONS DONE!" : "RUN COMPLETE"}</div><div class="big">${score}</div>
-    <p style="color:var(--muted)">${A.right} right · ${A.misses} wrong</p><p id="save-status" style="color:var(--muted)">Saving…</p>
+  showOverlay(`<div class="qcard center"><div class="qlabel">${finished ? "ALL QUESTIONS DONE!" : "RUN COMPLETE"}</div><div class="big">${score}</div>${A.game && A.game.endCard ? A.game.endCard() : ""}${A.game && A.game.garage ? `<div id="garage-slot"></div>` : ""}
+    <p style="color:var(--muted)">${A.right} right · ${A.misses} wrong${A.skipped ? ` · ${A.skipped} skipped` : ""}</p><p id="save-status" style="color:var(--muted)">Saving…</p>
     <div class="btnrow"><button class="btn" type="button" id="btn-again">Play again</button><button class="btn ghost" type="button" id="btn-home">Pick another game</button></div></div>`);
+  if(A.game && A.game.garage) A.game.garage($("#garage-slot"));
   $("#btn-again").addEventListener("click", () => startRun(gid));
   $("#btn-home").addEventListener("click", goHome);
   const res = await recordRun(gid, score);
@@ -386,7 +400,7 @@ async function joinCode(code, announce){
     const c = await data.getClass(code);
     if(!c){ if(announce){ msg.className = "msg err"; msg.textContent = "That question set was removed. Pick another one."; } loadSets(); return false; }
     if(!Array.isArray(c.questions) || !c.questions.length){ if(announce){ msg.className = "msg err"; msg.textContent = "This set has no questions yet. Ask your teacher."; } return false; }
-    setContext({ code, title:String(c.title || "Question set"), questions:c.questions, mode:c.mode || "auto", misses:+c.misses || 3, playTime:c.playTime ?? 45 });
+    setContext({ code, title:String(c.title || "Question set"), questions:c.questions, mode:c.mode || "auto", misses:+c.misses || 3, playTime:c.playTime ?? 45, skip:c.skip !== false });
     store.set("aa-code", code); $("#join-set").value = code;
     if(c.questions && c.questions.some(q => q.imgId)) { picsFor = null; loadPics(code); }
     if(announce){ msg.className = "msg ok"; msg.textContent = "Ready, " + nick + "! Pick a game to start."; }

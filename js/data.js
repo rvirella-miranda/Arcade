@@ -63,7 +63,7 @@ export async function listClasses(){
 }
 export async function saveClass(code, data){
   const qs = data.questions.map(q => { const o = { q:q.q, a:q.a, wrong:q.wrong || [] }; if(q.imgId) o.imgId = q.imgId; if(q.notes) o.notes = q.notes; return o; });
-  const body = { title:data.title, questions:qs, mode:data.mode, misses:data.misses, playTime:data.playTime ?? 45, count:qs.length };
+  const body = { title:data.title, questions:qs, mode:data.mode, misses:data.misses, playTime:data.playTime ?? 45, skip:data.skip !== false, count:qs.length };
   if(!configured){ const d = dload(); const old = d.classes[code]; d.classes[code] = { ...body, listed: old ? old.listed !== false : true, order: old && old.order != null ? old.order : -Date.now()/1000, createdAt: old ? old.createdAt : Date.now() }; dsave(d); return code; }
   const { db, F } = await fbInit();
   const ref = F.doc(db, "classes", code); const old = await F.getDoc(ref);
@@ -135,7 +135,7 @@ export async function submitRun(run){
   // run: {code,name,game,score,right,wrong,answers:[{q,a,ok,given}]}
   const body = { code:run.code, name:run.name.slice(0,24), nameKey:nameKey(run.name), game:run.game,
     score:Math.max(0, Math.floor(run.score)), right:run.right|0, wrong:run.wrong|0,
-    answers:run.answers.slice(0,300).map(x => ({ q:String(x.q).slice(0,400), a:String(x.a).slice(0,200), ok:!!x.ok, given:String(x.given).slice(0,100) })) };
+    answers:run.answers.slice(0,300).map(x => ({ q:String(x.q).slice(0,400), a:String(x.a).slice(0,200), ok:!!x.ok, given:String(x.given).slice(0,100), ...(x.skipped ? { skipped:true } : {}) })) };
   if(!configured){ const d = dload(); d.runs.push({ ...body, t:Date.now() }); dsave(d); return; }
   await init(); const { db, F } = fb;
   await F.addDoc(F.collection(db, "runs"), { ...body, endedAt:F.serverTimestamp() });

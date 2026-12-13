@@ -412,3 +412,41 @@ body[data-view="play"] .cabinet{max-width:min(100%, calc((100vh - 170px) * 4 / 3
 .pad.off{display:none!important}
 .logo-sub{font-size:.42em;letter-spacing:.03em;white-space:nowrap;vertical-align:middle;color:var(--plum);opacity:.85}
 @media (max-width:520px){.logo-sub{display:block;font-size:.4em;margin-top:6px}}
+
+/* v19: skip button under each question */
+.skipbtn{align-self:center;background:none;border:0;color:var(--muted);font:inherit;font-size:.85rem;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:4px 8px;border-radius:6px}
+.skipbtn:hover{color:var(--ink)}
+.skipbtn:focus-visible{outline:2px solid var(--yellow);outline-offset:2px}
+
+/* v20: Grand Theft Algebra end-of-run partnership card */
+.duo{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.duo svg{max-width:100%;height:auto;overflow:visible}
+.duo-name{font-family:var(--display);font-size:.8rem;letter-spacing:.06em;color:var(--yellow)}
+.duo-bar{width:min(260px,100%);height:12px;border-radius:6px;background:rgba(255,255,255,.15);overflow:hidden}
+.duo-bar span{display:block;height:100%;border-radius:6px}
+.duo-sub{font-size:.85rem;color:var(--muted)}
+.duo-say{font-weight:700}
+.duo .heart{animation:duo-float 1.8s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.duo .h1{animation-delay:.5s}.duo .h2{animation-delay:1s}
+.duo .tear{animation:duo-drip 1.4s ease-in infinite}.duo .t2{animation-delay:.7s}
+@keyframes duo-float{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-6px) scale(1.12)}}
+@keyframes duo-drip{0%{transform:translateY(0);opacity:1}100%{transform:translateY(14px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.duo .heart,.duo .tear{animation:none}}
+
+/* v21: Grand Theft Algebra garage */
+.garage{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);text-align:left}
+.garage-head{display:flex;justify-content:space-between;align-items:baseline;font-family:var(--display);font-size:.85rem;letter-spacing:.06em;color:var(--yellow)}
+.garage-head span{font-family:inherit;color:#86f56a}
+.gup{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
+.gup small{display:block;color:var(--muted);font-size:.78rem}
+.gup .pips{color:var(--yellow);letter-spacing:2px;font-size:.8rem}
+.gup .btn.small{white-space:nowrap;padding:6px 12px;font-size:.85rem}
+.gup .btn:disabled{opacity:.45;cursor:not-allowed}
+.maxed{font-family:var(--display);font-size:.75rem;color:#86f56a}
+.swatches{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:240px}
+.sw{position:relative;width:34px;height:34px;border-radius:8px;border:2px solid rgba(255,255,255,.25);background:var(--sw);cursor:pointer;padding:0}
+.sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--sw)}
+.sw:disabled{opacity:.4;cursor:not-allowed}
+.sw span{position:absolute;inset:auto 0 -2px 0;font-size:.58rem;font-weight:700;color:#1a1530;background:rgba(255,255,255,.85);border-radius:0 0 6px 6px}
+.gnote{font-size:.78rem;color:var(--muted);margin:0}
+@media (max-width:520px){.gup{flex-wrap:wrap}.swatches{justify-content:flex-start}}
